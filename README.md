@@ -17,6 +17,10 @@ Raspberry Pi OS 64-bit デスクトップ版（labwc）向けの写真立てで�
 
 インストール先の絶対パスを起動用スクリプトに記録します。移動後は再度 ./install.sh を実行してください。起動方法は [Raspberry Pi 公式キオスクガイド](https://www.raspberrypi.com/tutorials/how-to-use-a-raspberry-pi-in-kiosk-mode/) を参照しています。
 
+## 旧版からの更新
+
+キーリング作成画面で止まる場合は、Pi のリポジトリで `git pull --ff-only` して再起動してください。再インストールは不要です。専用の Chromium は `--password-store=basic` で起動します。このプロファイルにはパスワードを保存しないでください。通常のブラウザや OS のキーリング設定は変更しません。
+
 ## 写真の追加
 
 - iPhone を同じ家庭内ネットワークに接続します。画面のQRコードをカメラで読み取り、Safari で「写真を選んで送信」を押します。複数選択できます。初回は写真が届くと再生が始まります。

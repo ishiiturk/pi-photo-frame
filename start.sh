@@ -8,7 +8,8 @@ url=http://127.0.0.1:8765/
 for attempt in {1..60}; do
   kill -0 "$pid"
   if curl -fs --max-time 2 "$url" >/dev/null; then
-    chromium --kiosk --no-first-run --noerrdialogs --disable-session-crashed-bubble \
+    # Avoid the keyring creation prompt on unattended desktop login.
+    chromium --kiosk --password-store=basic --no-first-run --noerrdialogs --disable-session-crashed-bubble \
       --user-data-dir="$HOME/.config/pi-photo-frame/chromium" "$url"
     exit
   fi
