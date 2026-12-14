@@ -1,7 +1,10 @@
 import io
 import os
 import secrets
+import shutil
 import socket
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -9,27 +12,26 @@ from pathlib import Path
 
 import qrcode
 from flask import Flask, abort, render_template, request, send_file, url_for
-from PIL import Image, ImageOps
-from pillow_heif import register_heif_opener
 from waitress import serve
 
-register_heif_opener()
 PORT = 8765
 LIMIT = 32 * 1024 * 1024
-FORMATS = ("JPEG", "PNG", "HEIF", "WEBP")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp"}
 conversion = threading.Lock()
 
 
-def read_photo(source, size):
-    with Image.open(source, formats=FORMATS) as photo:
-        if photo.width * photo.height > 52_000_000:
-            raise ValueError("Too many pixels")
-        photo.draft("RGB", size)
-        photo.thumbnail(size, Image.Resampling.LANCZOS)
-        result = ImageOps.exif_transpose(photo).convert("RGB")
-        result.info.clear()
-        return result
+def convert(source):
+    try:
+        worker = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("resize.py"))],
+            stdin=source, stdout=subprocess.PIPE, timeout=90,
+            env={**os.environ, "MALLOC_ARENA_MAX": "1"},
+        )
+    except subprocess.TimeoutExpired:
+        abort(422)
+    if worker.returncode or not worker.stdout:
+        abort(422)
+    return worker.stdout
 
 
 def address():
@@ -82,13 +84,8 @@ def create_app(folder, token, seconds=15):
         path = folder / name
         if path.suffix.lower() not in EXTENSIONS or path.is_symlink() or not path.is_file():
             abort(404)
-        data = io.BytesIO()
-        try:
-            with conversion:
-                read_photo(path, (3840, 3840)).save(data, "JPEG", quality=92)
-        except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
-            abort(422)
-        data.seek(0)
+        with conversion, path.open("rb") as source:
+            data = io.BytesIO(convert(source))
         return send_file(data, mimetype="image/jpeg", max_age=3600)
 
     @app.get("/send")
@@ -100,14 +97,16 @@ def create_app(folder, token, seconds=15):
         if not secrets.compare_digest(request.headers.get("X-Key", "").encode(), token.encode()):
             abort(403)
         with conversion:
-            try:
-                image = read_photo(io.BytesIO(request.get_data(cache=False)), (4096, 4096))
-            except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
-                abort(422)
+            if shutil.disk_usage(folder).free < 128 * 1024 * 1024:
+                return "Low storage", 507
+            with tempfile.TemporaryFile(dir=folder) as source:
+                shutil.copyfileobj(request.stream, source)
+                source.seek(0)
+                data = convert(source)
             with tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
                 path = Path(tmp.name)
             try:
-                image.save(path, "JPEG", quality=94)
+                path.write_bytes(data)
                 path.replace(folder / f"{time.time_ns()}-{secrets.token_hex(4)}.jpg")
             finally:
                 path.unlink(missing_ok=True)

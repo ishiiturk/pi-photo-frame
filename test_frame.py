@@ -1,10 +1,12 @@
 import io
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from PIL import Image
-from frame import create_app, read_photo
+from frame import create_app
+from resize import read_photo
 
 LOCAL = "http://127.0.0.1:8765"
 
@@ -57,3 +59,20 @@ class FrameTest(unittest.TestCase):
         urls = self.get("/state").json["photos"]
         self.assertEqual([u.split("?")[0] for u in urls], ["/photo/a.png", "/photo/b.JPG"])
         self.assertEqual(self.get(urls[0]).status_code, 422)
+
+    def test_worker_failure_then_retry(self):
+        data = io.BytesIO()
+        Image.new("RGB", (4032, 3024)).save(data, "JPEG")
+        with patch("frame.subprocess.run") as run:
+            run.return_value.returncode = -9
+            self.assertEqual(self.send(data.getvalue()).status_code, 422)
+        self.assertEqual(self.send(data.getvalue()).status_code, 204)
+        path, = self.folder.iterdir()
+        with Image.open(path) as photo:
+            self.assertEqual(photo.size, (1920, 1440))
+
+    def test_low_storage(self):
+        with patch("frame.shutil.disk_usage") as usage:
+            usage.return_value.free = 1024
+            self.assertEqual(self.send(b"x").status_code, 507)
+        self.assertEqual(list(self.folder.iterdir()), [])
