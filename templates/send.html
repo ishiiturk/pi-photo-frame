@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>写真を送る</title>
+<style>
+body{margin:0 auto;padding:12vh 7vw;max-width:420px;background:#f8f5ee;color:#193f38;font:17px/1.7 system-ui}
+small{letter-spacing:.18em;font-weight:bold}
+h1{font-size:30px}
+button{background:#186254;color:white;width:100%;padding:18px;border:none;border-radius:16px;font:bold 18px system-ui}
+button:disabled{opacity:.5}
+p{margin:24px 0}
+</style>
+<small>PHOTO FRAME</small>
+<h1>写真立てに送る</h1>
+<p>複数枚まとめて選べます。送信が終わるまでこの画面を開いておいてください。</p>
+<input type="file" accept="image/*" multiple hidden>
+<button>写真を選んで送信</button>
+<p role="status">1枚32 MBまで ・ HEIC / JPEG / PNG / WebP</p>
+<script>
+const key = location.hash.slice(1), button = document.querySelector("button"),
+      input = document.querySelector("input"), message = document.querySelector("[role=status]")
+if(!key){ button.disabled = true; message.textContent = "写真立てのQRコードを読み取ってください。" }
+button.onclick = () => input.click()
+input.onchange = async () => {
+  button.disabled = true
+  let success = 0, errors = []
+  for(const file of input.files){
+    message.textContent = (success+errors.length+1)+" / "+input.files.length+" 枚を送信中…"
+    try{
+      if(file.size > 32*1024*1024) throw Error("容量超過")
+      const r = await fetch("/send",{method:"POST",headers:{"X-Key":key},body:file})
+      if(!r.ok) throw Error(({403:"QRコードを再読込",422:"画像を読み込めません",413:"容量超過"})[r.status] || "保存失敗")
+      success++
+    }catch(e){errors.push(file.name+"（"+e.message+"）")}
+  }
+  message.textContent = success+"枚を送りました。"+(errors.length ? "送信失敗　"+errors.join("、") : "")
+  input.value = ""
+  button.disabled = false
+}
+</script>
+</html>
