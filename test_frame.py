@@ -76,3 +76,18 @@ class FrameTest(unittest.TestCase):
             usage.return_value.free = 1024
             self.assertEqual(self.send(b"x").status_code, 507)
         self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_gallery(self):
+        photo = self.folder / "private.jpg"
+        Image.new("RGB", (1024, 512)).save(photo)
+        remote = {"REMOTE_ADDR": "192.168.1.15"}
+        headers = {"X-Key": "secret"}
+        self.assertEqual(self.client.get("/gallery", environ_overrides=remote).status_code, 403)
+        items = self.client.get("/gallery", headers=headers, environ_overrides=remote).json["items"]
+        self.assertEqual(items, self.get("/gallery").json["items"])
+        url = "/thumb/" + items[0]
+        self.assertEqual(self.client.get(url, environ_overrides=remote).status_code, 403)
+        response = self.client.get(url, headers=headers, environ_overrides=remote)
+        self.assertEqual(Image.open(io.BytesIO(response.data)).size, (256, 128))
+        photo.unlink()
+        self.assertEqual(self.get(url).status_code, 404)

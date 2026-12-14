@@ -1,4 +1,6 @@
+import hashlib
 import io
+from functools import lru_cache
 import os
 import secrets
 import shutil
@@ -20,10 +22,10 @@ EXTENSIONS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp"}
 conversion = threading.Lock()
 
 
-def convert(source):
+def convert(source, edge=1920):
     try:
         worker = subprocess.run(
-            [sys.executable, str(Path(__file__).with_name("resize.py"))],
+            [sys.executable, str(Path(__file__).with_name("resize.py")), str(edge)],
             stdin=source, stdout=subprocess.PIPE, timeout=90,
             env={**os.environ, "MALLOC_ARENA_MAX": "1"},
         )
@@ -48,8 +50,14 @@ def create_app(folder, token, seconds=15):
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = LIMIT
 
+    def check_key():
+        if not secrets.compare_digest(request.headers.get("X-Key", "").encode(), token.encode()):
+            abort(403)
+
     @app.before_request
     def local_display():
+        if request.endpoint in {"gallery", "thumb"} and "X-Key" in request.headers:
+            return check_key()
         if request.endpoint in {"upload", "receive"}:
             return
         if request.remote_addr != "127.0.0.1" or request.host != f"127.0.0.1:{PORT}":
@@ -59,9 +67,7 @@ def create_app(folder, token, seconds=15):
     def display():
         return render_template("display.html", seconds=seconds)
 
-    @app.get("/state")
-    def state():
-        photos = []
+    def files():
         for path in sorted(folder.iterdir()):
             if path.suffix.lower() not in EXTENSIONS or path.is_symlink() or not path.is_file():
                 continue
@@ -69,8 +75,35 @@ def create_app(folder, token, seconds=15):
                 version = path.stat().st_mtime_ns
             except FileNotFoundError:
                 continue
-            photos.append(url_for("photo", name=path.name, v=version))
+            yield path, version
+
+    @app.get("/state")
+    def state():
+        photos = [url_for("photo", name=p.name, v=v) for p, v in files()]
         return dict(photos=photos, qr=url_for("qr", ip=address()))
+
+    def gallery_items():
+        for path, version in files():
+            uid = hashlib.sha256(f"{path.name}:{version}".encode()).hexdigest()
+            yield uid, (path, version)
+
+    @app.get("/gallery")
+    def gallery():
+        return {"items": list(dict(gallery_items()))[::-1]}, {"Cache-Control": "no-store"}
+
+    @lru_cache(maxsize=48)
+    def thumbnail(path, version):
+        with path.open("rb") as source:
+            return convert(source, 256)
+
+    @app.get("/thumb/<uid>")
+    def thumb(uid):
+        item = dict(gallery_items()).get(uid)
+        if item is None:
+            abort(404)
+        with conversion:
+            data = thumbnail(*item)
+        return data, {"Content-Type": "image/jpeg", "Cache-Control": "private, no-store"}
 
     @app.get("/qr")
     def qr():
@@ -94,8 +127,7 @@ def create_app(folder, token, seconds=15):
 
     @app.post("/send")
     def receive():
-        if not secrets.compare_digest(request.headers.get("X-Key", "").encode(), token.encode()):
-            abort(403)
+        check_key()
         with conversion:
             if shutil.disk_usage(folder).free < 128 * 1024 * 1024:
                 return "Low storage", 507

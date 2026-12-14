@@ -1,0 +1,75 @@
+<style>
+#album{position:fixed;inset:0;z-index:3;background:#111d1d;color:#f7f6ed;padding:4vmin;overflow:auto;font:16px/1.5 system-ui;cursor:auto}
+#album header,#album footer{display:flex;align-items:center;justify-content:space-between;gap:10px;max-width:960px;margin:auto}
+#album button{width:auto;border:0;background:#304444;color:white;padding:12px 16px;border-radius:24px;font:inherit;cursor:pointer}
+#album button:disabled{opacity:.35}
+#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:20px auto;max-width:960px}
+#grid img{width:100%;height:clamp(85px,20vmin,190px);object-fit:contain;background:#0b1414;border-radius:7px}
+@media (orientation:landscape){ #grid{grid-template-columns:repeat(4,1fr)}}
+</style>
+<section id="album" hidden>
+<header><strong id="count">写真一覧</strong><button id="closeAlbum">閉じる ×</button></header>
+<div id="grid"></div>
+<footer><button id="prev">前へ</button><span id="page"></span><button id="next">次へ</button></footer>
+</section>
+<script>
+const album = document.querySelector("#album"), grid = document.querySelector("#grid")
+const prev = document.querySelector("#prev"), forward = document.querySelector("#next")
+let controller, items = [], offset = 0
+function cancelPage(){
+  controller?.abort()
+  for(const img of grid.children) if(img.src) URL.revokeObjectURL(img.src)
+  grid.replaceChildren()
+}
+function closeAlbum(){
+  album.hidden = true
+  cancelPage()
+}
+async function showAlbum(start=0){
+  cancelPage()
+  controller = new AbortController()
+  const options = {signal:controller.signal,headers:albumHeaders}
+  album.hidden = false
+  album.scrollTop = 0
+  const count = document.querySelector("#count")
+  const page = document.querySelector("#page")
+  count.textContent = "読み込み中…"
+  page.textContent = ""
+  prev.disabled = forward.disabled = true
+  try {
+    const response = await fetch("/gallery", options)
+    if(!response.ok) throw Error()
+    const result = await response.json()
+    if(options.signal.aborted) return
+    items = result.items
+    offset = start < items.length ? start : 0
+    count.textContent = "写真一覧　"+items.length+"枚"
+    page.textContent = items.length ? (offset/12+1)+" / "+Math.ceil(items.length/12) : "まだ写真がありません"
+    prev.disabled = !offset
+    forward.disabled = offset+12 >= items.length
+    const photos = items.slice(offset,offset+12).map(id=>{
+      const img = new Image()
+      img.alt = "…"
+      grid.append(img)
+      return {id,img}
+    })
+    for(const {id,img} of photos){
+      if(options.signal.aborted) return
+      try {
+        const r = await fetch("/thumb/"+id,options)
+        if(!r.ok) throw Error()
+        const blob = await r.blob()
+        if(options.signal.aborted) return
+        img.alt = "写真"
+        img.src = URL.createObjectURL(blob)
+      } catch { img.alt = "読込失敗" }
+    }
+  } catch {
+    if(!options.signal.aborted) count.textContent = "一覧を取得できませんでした"
+  }
+}
+prev.onclick = () => showAlbum(offset-12)
+forward.onclick = () => showAlbum(offset+12)
+document.querySelector("#closeAlbum").onclick = closeAlbum
+document.addEventListener("keydown",e=>{if(e.key==="Escape") closeAlbum()})
+</script>

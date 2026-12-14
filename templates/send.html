@@ -13,13 +13,17 @@ p{margin:24px 0}
 </style>
 <small>PHOTO FRAME</small>
 <h1>写真立てに送る</h1>
-<p>複数枚まとめて選べます。送信が終わるまでこの画面を開いておいてください。</p>
+<p>1回5枚、合計50 MiBまで選べます。送信が終わるまでこの画面を開いておいてください。</p>
 <input type="file" accept="image/*" multiple hidden>
 <button>写真を選んで送信</button>
 <button id="retry" hidden>失敗した写真だけ再送</button>
-<p role="status">1枚32 MBまで ・ HEIC / JPEG / PNG / WebP</p>
+<p role="status">1枚32 MiBまで ・ HEIC / JPEG / PNG / WebP</p>
+<button id="browse" style="background:none;color:#186254;font-size:15px">▦　保存済みの写真を見る</button>
+<script>const albumHeaders = {"X-Key": location.hash.slice(1)}</script>
+{% include "gallery.html" %}
 <script>
-const key = location.hash.slice(1), button = document.querySelector("button"),
+document.querySelector("#browse").onclick = () => showAlbum()
+const key = location.hash.slice(1), button = document.querySelector("body > button"),
       input = document.querySelector("input"), message = document.querySelector("[role=status]")
 if(!key){ button.disabled = true; message.textContent = "写真立てのQRコードを読み取ってください。" }
 button.onclick = () => input.click()
@@ -46,6 +50,12 @@ async function prepare(file){
 input.onchange = () => send(Array.from(input.files))
 retry.onclick = () => send(failed)
 async function send(files){
+  if(!files.length) return
+  if(files.length > 5 || files.reduce((sum,file)=>sum+file.size,0) > 50*1024*1024){
+    input.value = ""
+    message.textContent = "1回5枚・合計50 MiBまでです。枚数を減らしてください。まだ送信していません。"
+    return
+  }
   button.disabled = true
   retry.hidden = true
   failed = []

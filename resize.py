@@ -30,7 +30,8 @@ if __name__ == "__main__":
         resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     try:
-        image = read_photo(sys.stdin.buffer, (1920, 1920))
+        edge = int(sys.argv[1])
+        image = read_photo(sys.stdin.buffer, (edge, edge))
         image.save(sys.stdout.buffer, "JPEG", quality=90)
     except (ValueError, SyntaxError, OSError, MemoryError, Image.DecompressionBombError):
         sys.exit(1)
