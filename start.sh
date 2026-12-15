@@ -9,7 +9,7 @@ for attempt in {1..60}; do
   kill -0 "$pid"
   if curl -fs --max-time 2 "$url" >/dev/null; then
     # Avoid the keyring creation prompt on unattended desktop login.
-    chromium --kiosk --password-store=basic --no-first-run --noerrdialogs --disable-session-crashed-bubble \
+    chromium --kiosk --disable-features=Translate --password-store=basic --no-first-run --noerrdialogs --disable-session-crashed-bubble \
       --user-data-dir="$HOME/.config/pi-photo-frame/chromium" "$url"
     exit
   fi
